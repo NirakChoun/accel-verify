@@ -1,0 +1,8 @@
+# Load, compute, store, with a wait after each stage.
+buffer x 64
+buffer y 64
+load x[0..64]
+sync
+compute y[0..64] = x[0..64]
+sync
+store y[0..64]

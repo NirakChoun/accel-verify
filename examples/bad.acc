@@ -1,0 +1,6 @@
+buffer x 64
+buffer y 64
+load x[0..64]
+compute y[0..64] = x[0..64]
+sync
+store y[0..128]
