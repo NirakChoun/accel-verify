@@ -1,0 +1,14 @@
+[package]
+name = "accel-verify"
+version = "0.1.0"
+edition = "2024"
+description = "Static checker for accelerator programs"
+license = "MIT"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+result_large_err = "allow"
