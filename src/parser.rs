@@ -3,7 +3,7 @@
 use crate::diagnostic::{Diagnostic, Span};
 use crate::lexer::{Token, TokenKind, lex};
 use crate::program::{Access, Buffer, Op, Program};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Returns the program, or every syntax error found.
 pub fn parse(source: &str) -> Result<Program, Vec<Diagnostic>> {
@@ -13,11 +13,29 @@ pub fn parse(source: &str) -> Result<Program, Vec<Diagnostic>> {
         by_name: HashMap::new(),
         ops: Vec::new(),
     };
+    let bad_text: Vec<usize> = errors.iter().map(|e| e.span.start).collect();
+    // Buffers whose own declaration is wrong. Their uses aren't a second mistake.
+    let mut broken: HashSet<&str> = HashSet::new();
+    let mut line_start = 0;
     for line in tokens.split_inclusive(|t| t.kind == TokenKind::EndOfLine) {
+        let line_end = line.last().map_or(line_start, |t| t.span.end);
+        // The lexer already explained this line, so the parser stays quiet.
+        let explained = bad_text
+            .iter()
+            .any(|at| (line_start..line_end).contains(at));
+        line_start = line_end;
+
         // A mistake ends this line, and the next line starts fresh.
-        if let Err(e) = parser.line(&mut Cursor { rest: line }) {
-            errors.push(e);
-        }
+        let result = if explained {
+            Err(None)
+        } else {
+            parser.line(&mut Cursor { rest: line }).map_err(Some)
+        };
+        let Err(error) = result else { continue };
+        broken.extend(declared_name(line));
+        errors.extend(
+            error.filter(|e| !(e.code == "E005" && broken.contains(&source[e.span.clone()]))),
+        );
     }
     if errors.is_empty() {
         Ok(Program {
@@ -27,6 +45,15 @@ pub fn parse(source: &str) -> Result<Program, Vec<Diagnostic>> {
     } else {
         errors.sort_by_key(|e| e.span.start);
         Err(errors)
+    }
+}
+
+/// The name in `buffer <name> ...`, even if the rest of the line is wrong.
+fn declared_name(line: &[Token]) -> Option<&str> {
+    let mut kinds = line.iter().map(|t| &t.kind);
+    match (kinds.next()?, kinds.next()?) {
+        (TokenKind::Word(word), TokenKind::Word(name)) if word == "buffer" => Some(name),
+        _ => None,
     }
 }
 
@@ -237,6 +264,20 @@ mod tests {
             codes(source),
             ["E003", "E004", "E002", "E005", "E003", "E002", "E002"]
         );
+    }
+
+    #[test]
+    fn one_mistake_gives_one_error() {
+        assert_eq!(codes("buffer x 12ab"), ["E001"]);
+        assert_eq!(codes("buffer x 0\nload x[0..4]\nstore x[0..4]"), ["E003"]);
+        assert_eq!(codes("buffer x 12ab\nload x[0..4]"), ["E001"]);
+        // Mistakes that have nothing to do with it are still reported.
+        assert_eq!(
+            codes("buffer x 0\nload y[0..4]\nload x[4..4]\nlaod"),
+            ["E003", "E005", "E002"]
+        );
+        // The declaration must come first, so this use is a mistake of its own.
+        assert_eq!(codes("load x[0..4]\nbuffer x 0"), ["E005", "E003"]);
     }
 
     #[test]

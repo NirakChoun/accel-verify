@@ -95,6 +95,7 @@ impl Diagnostic {
 struct Location<'a> {
     line: usize,
     column: usize,
+    before: &'a str,
     text: &'a str,
     length: usize,
 }
@@ -107,17 +108,25 @@ impl<'a> Location<'a> {
             .find('\n')
             .map_or(source.len(), |i| start + i);
         let end = span.end.clamp(start, line_end);
+        // Files from Windows end their lines with \r\n.
+        let before = source[line_start..start].trim_end_matches('\r');
         Location {
             line: source[..start].matches('\n').count() + 1,
-            column: source[line_start..start].chars().count() + 1,
-            text: &source[line_start..line_end],
+            column: before.chars().count() + 1,
+            before,
+            text: source[line_start..line_end].trim_end_matches('\r'),
             length: source[start..end].chars().count().max(1),
         }
     }
 
     fn draw(&self, out: &mut String, width: usize, mark: char, label: &str) {
         let _ = writeln!(out, "{:>width$} | {}", self.line, self.text);
-        let pad = " ".repeat(self.column - 1);
+        // A tab stays a tab, so the marks line up at any tab width.
+        let pad: String = self
+            .before
+            .chars()
+            .map(|c| if c == '\t' { '\t' } else { ' ' })
+            .collect();
         let marks = mark.to_string().repeat(self.length);
         let line = format!("{:width$} | {pad}{marks} {label}", "");
         let _ = writeln!(out, "{}", line.trim_end());
@@ -138,6 +147,15 @@ mod tests {
             shown,
             "error[E101]: too far\n --> a.acc:2:6\n  |\n2 | load x[0..99]\n  |      ^^^^^^^^ here\n"
         );
+    }
+
+    #[test]
+    fn handles_tabs_and_windows_lines() {
+        let shown = Diagnostic::error("E101", 5..12, "too far")
+            .label("here")
+            .render("a.acc", "load\tx[0..9]\r\nsync\r\n");
+        assert!(!shown.contains('\r'));
+        assert!(shown.ends_with("1 | load\tx[0..9]\n  |     \t^^^^^^^ here\n"));
     }
 
     #[test]
