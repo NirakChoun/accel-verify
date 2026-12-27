@@ -26,7 +26,7 @@ accel-verify examples/good.acc
 accel-verify examples/bad.acc
 ```
 
-The exit code is 0 for no errors, 1 for errors in the program, and 2 if a file can't be read. That makes it easy to use in CI.
+The exit code is 0 for no errors, 1 for errors in the program, and 2 if a file can't be read. The other files are still checked. That makes it easy to use in CI.
 
 ## The Language
 
@@ -64,7 +64,7 @@ An accelerator has a DMA engine that moves data and a compute engine that does m
 
 ## Testing
 
-`cargo test` runs the unit tests and compares the race check with a brute-force simulator. The simulator runs 20,000 random programs in every possible order of the two engines. If the order changes a result, there is a race, and the checker must agree.
+`cargo test` runs the unit tests, runs the real program to check its output and exit codes, and compares the race check with a brute-force simulator. The simulator runs 20,000 random programs in every possible order of the two engines. If the order changes a result, there is a race, and the checker must agree.
 
 These programs are small: two buffers of 6 bytes and 7 instructions. Agreement is strong evidence, not a proof.
 
