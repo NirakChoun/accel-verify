@@ -47,7 +47,8 @@ fn explore(
     }
 }
 
-fn order_matters(program: &Program) -> bool {
+/// How the program ends, or `None` if that depends on the order.
+fn only_result(program: &Program) -> Option<World> {
     let mut world = World {
         memory: vec![[0; BYTES]; program.buffers.len()],
         seen: vec![vec![]; program.ops.len()],
@@ -64,11 +65,11 @@ fn order_matters(program: &Program) -> bool {
         let mut results = BTreeSet::new();
         explore(world, &on(Engine::Dma), &on(Engine::Compute), &mut results);
         if results.len() > 1 {
-            return true;
+            return None;
         }
         world = results.pop_first().expect("at least one order");
     }
-    false
+    Some(world)
 }
 
 #[test]
@@ -80,7 +81,7 @@ fn checker_and_oracle_agree() {
             .wrapping_add(1442695040888963407);
         (state >> 33) % limit
     };
-    let (mut races, mut clean) = (0, 0);
+    let (mut races, mut clean, mut empty) = (0, 0, 0);
     for _ in 0..20_000 {
         let mut source = String::from("buffer a 6\nbuffer b 6\n");
         for _ in 0..7 {
@@ -98,14 +99,33 @@ fn checker_and_oracle_agree() {
             };
         }
         let program = parse(&source).expect("generated programs are valid");
-        let reported = check(&program).iter().any(|d| d.code == "E103");
-        let real = order_matters(&program);
-        assert_eq!(reported, real, "they disagree about:\n{source}");
-        if real { races += 1 } else { clean += 1 }
+        let found = check(&program);
+        let reports = |code| found.iter().any(|d| d.code == code);
+        let result = only_result(&program);
+        assert_eq!(
+            reports("E103"),
+            result.is_none(),
+            "they disagree about a race in:\n{source}"
+        );
+        let Some(world) = result else {
+            races += 1;
+            continue;
+        };
+        clean += 1;
+        let read_nothing = world.seen.iter().flatten().any(|&writer| writer == 0);
+        assert_eq!(
+            reports("E102"),
+            read_nothing,
+            "they disagree about an empty read in:\n{source}"
+        );
+        if read_nothing {
+            empty += 1;
+        }
     }
-    // Make sure that the test saw plenty of both kinds.
+    // Make sure that the test saw plenty of every kind.
+    let written = clean - empty;
     assert!(
-        races > 2_000 && clean > 2_000,
-        "{races} races, {clean} clean"
+        races > 2_000 && empty > 500 && written > 500,
+        "{races} races, {empty} with empty reads, {written} fully correct"
     );
 }
