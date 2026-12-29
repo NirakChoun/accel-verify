@@ -82,7 +82,7 @@ fn checker_and_oracle_agree() {
         (state >> 33) % limit
     };
     let (mut races, mut clean, mut empty) = (0, 0, 0);
-    for _ in 0..20_000 {
+    for _ in 0..40_000 {
         let mut source = String::from("buffer a 6\nbuffer b 6\n");
         for _ in 0..7 {
             let mut access = || {
