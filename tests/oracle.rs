@@ -54,7 +54,7 @@ fn only_result(program: &Program) -> Option<World> {
         seen: vec![vec![]; program.ops.len()],
     };
     let ops: Vec<(usize, &Op)> = program.ops.iter().enumerate().collect();
-    for phase in ops.split(|(_, op)| matches!(op, Op::Sync)) {
+    for phase in ops.split(|(_, op)| matches!(op, Op::Sync(_))) {
         let on = |engine| -> Vec<(usize, &Op)> {
             phase
                 .iter()
@@ -72,6 +72,48 @@ fn only_result(program: &Program) -> Option<World> {
     Some(world)
 }
 
+fn without(program: &Program, unwanted: impl Fn(&Op) -> bool) -> Program {
+    Program {
+        buffers: program.buffers.clone(),
+        ops: program
+            .ops
+            .iter()
+            .filter(|op| !unwanted(op))
+            .cloned()
+            .collect(),
+    }
+}
+
+/// Removing every sync with a warning is safe, and removing one more is not.
+/// Returns how many syncs had a warning, and how many are needed.
+fn try_without_syncs(program: &Program, source: &str) -> (usize, usize) {
+    let extra: Vec<_> = check(program)
+        .into_iter()
+        .filter(|d| d.code == "W202")
+        .map(|d| d.span)
+        .collect();
+    let short = without(
+        program,
+        |op| matches!(op, Op::Sync(span) if extra.contains(span)),
+    );
+    assert!(
+        only_result(&short).is_some(),
+        "a sync with a warning was needed in:\n{source}"
+    );
+
+    // A sync on the last line waits for the end of the program, so it has no warning.
+    let before_last = &short.ops[..short.ops.len().saturating_sub(1)];
+    let mut needed = 0;
+    for op in before_last.iter().filter(|op| matches!(op, Op::Sync(_))) {
+        assert!(
+            only_result(&without(&short, |other| other == op)).is_none(),
+            "a sync that does nothing has no warning in:\n{source}"
+        );
+        needed += 1;
+    }
+    (extra.len(), needed)
+}
+
 #[test]
 fn checker_and_oracle_agree() {
     let mut state = 99u64;
@@ -82,6 +124,7 @@ fn checker_and_oracle_agree() {
         (state >> 33) % limit
     };
     let (mut races, mut clean, mut empty) = (0, 0, 0);
+    let (mut extra_syncs, mut needed_syncs) = (0, 0);
     for _ in 0..40_000 {
         let mut source = String::from("buffer a 6\nbuffer b 6\n");
         for _ in 0..7 {
@@ -112,6 +155,9 @@ fn checker_and_oracle_agree() {
             continue;
         };
         clean += 1;
+        let (extra, needed) = try_without_syncs(&program, &source);
+        extra_syncs += extra;
+        needed_syncs += needed;
         let read_nothing = world.seen.iter().flatten().any(|&writer| writer == 0);
         assert_eq!(
             reports("E102"),
@@ -127,5 +173,9 @@ fn checker_and_oracle_agree() {
     assert!(
         races > 2_000 && empty > 500 && written > 500,
         "{races} races, {empty} with empty reads, {written} fully correct"
+    );
+    assert!(
+        extra_syncs > 2_000 && needed_syncs > 500,
+        "{extra_syncs} extra syncs, {needed_syncs} needed"
     );
 }

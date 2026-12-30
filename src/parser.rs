@@ -104,7 +104,7 @@ impl Parser {
             }
             "sync" => {
                 line.end()?;
-                self.ops.push(Op::Sync);
+                self.ops.push(Op::Sync(span));
             }
             other => {
                 return Err(Diagnostic::error(

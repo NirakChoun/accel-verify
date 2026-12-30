@@ -48,6 +48,9 @@ An accelerator has a DMA engine that moves data and a compute engine that does m
 | `E102` | A buffer is read before it is written |
 | `E103` | Two engines use the same bytes at the same time, and at least one writes |
 | `W201` | A buffer is never used |
+| `W202` | A `sync` isn't needed, because no two engines conflict across it |
+
+You can remove every `sync` with a `W202` warning at once without adding a race. A `sync` after the last instruction gets no warning, because it can wait for the whole program to finish.
 
 `E001` to `E005` are syntax errors. One bad line doesn't hide the others, so you see all syntax errors in one run.
 
@@ -64,7 +67,7 @@ An accelerator has a DMA engine that moves data and a compute engine that does m
 
 ## Testing
 
-`cargo test` runs the unit tests, runs the real program to check its output and exit codes, and compares the checker with a brute-force simulator. The simulator runs 40,000 random programs in every possible order of the two engines. If the order changes a result, there is a race, and the checker must agree. If there is no race, both must also agree on whether a read finds unwritten bytes.
+`cargo test` runs the unit tests, runs the real program to check its output and exit codes, and compares the checker with a brute-force simulator. The simulator runs 40,000 random programs in every possible order of the two engines. If the order changes a result, there is a race, and the checker must agree. If there is no race, both must also agree on whether a read finds unwritten bytes. The simulator also checks `W202`: without the extra `sync` lines there is still no race, and removing one more adds a race.
 
 These programs are small: two buffers of 6 bytes and 7 instructions. Agreement is strong evidence, not a proof.
 
@@ -74,4 +77,4 @@ GitHub Actions runs the formatter, Clippy and all tests on every pull request.
 
 - No loops, and every range must be a plain number
 - Two engines, each running its own instructions in order
-- Each access is compared with all others since the last `sync`, so very long programs without a `sync` get slow
+- Each access is compared with all others since the last `sync` that is needed, so very long programs without one get slow

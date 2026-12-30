@@ -29,7 +29,7 @@ pub enum Op {
     Load(Access),
     Store(Access),
     Compute { output: Access, inputs: Vec<Access> },
-    Sync,
+    Sync(Span),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,7 +53,7 @@ impl Op {
         match self {
             Op::Load(_) | Op::Store(_) => Some(Engine::Dma),
             Op::Compute { .. } => Some(Engine::Compute),
-            Op::Sync => None,
+            Op::Sync(_) => None,
         }
     }
 
@@ -61,7 +61,7 @@ impl Op {
         match self {
             Op::Store(a) => std::slice::from_ref(a),
             Op::Compute { inputs, .. } => inputs,
-            Op::Load(_) | Op::Sync => &[],
+            Op::Load(_) | Op::Sync(_) => &[],
         }
     }
 
@@ -69,7 +69,7 @@ impl Op {
         match self {
             Op::Load(a) => Some(a),
             Op::Compute { output, .. } => Some(output),
-            Op::Store(_) | Op::Sync => None,
+            Op::Store(_) | Op::Sync(_) => None,
         }
     }
 }
